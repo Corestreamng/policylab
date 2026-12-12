@@ -38,6 +38,8 @@
         stateData: {{ json_encode($stateMap, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) }},
         selectedSlug: @js($selectedSlug)
     })"
+    data-state-map="{{ json_encode($stateMap, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) }}"
+    data-selected-slug="{{ $selectedSlug ?? '' }}"
     class="relative bg-white rounded-xl border border-ink-200 shadow-card p-4 sm:p-6"
 >
     <!-- Map Header with Accessible View Toggle -->
@@ -67,7 +69,7 @@
 
     @if($hasSvg)
         <!-- Real Nigeria States Vector SVG -->
-        <div x-ref="svgContainer" class="w-full flex items-center justify-center overflow-hidden min-h-[360px] max-h-[580px]">
+        <div wire:ignore x-ref="svgContainer" class="w-full flex items-center justify-center overflow-hidden min-h-[360px] max-h-[580px]">
             <div class="w-full max-w-4xl mx-auto [&_svg]:w-full [&_svg]:h-auto [&_svg]:max-h-[560px]">
                 {!! $svgContent !!}
             </div>
@@ -114,36 +116,37 @@
 
     <!-- Dynamic Hover Tooltip -->
     <div
+        wire:ignore
         x-show="hoveredState"
         x-cloak
         class="absolute z-30 pointer-events-none bg-ink-950 text-white rounded-lg p-3.5 shadow-xl text-xs max-w-xs transition-opacity duration-150 border border-ink-800"
-        :style="`top: ${tooltipY + 15}px; left: ${Math.min(tooltipX + 15, 420)}px;`"
+        :style="`top: ${tooltipY}px; left: ${tooltipX}px;`"
     >
         <template x-if="hoveredState">
             <div class="space-y-1.5">
                 <div class="flex items-center justify-between gap-2 border-b border-ink-800 pb-1.5">
-                    <span class="font-bold text-sm text-white font-heading" x-text="hoveredState.name"></span>
+                    <span class="font-bold text-sm text-white font-heading" x-text="hoveredState?.name"></span>
                     <span class="text-2xs px-2 py-0.5 rounded-full font-semibold uppercase"
-                          :style="`background-color: ${hoveredState.color}; color: #ffffff;`"
-                          x-text="hoveredState.stage"></span>
+                          :style="`background-color: ${hoveredState?.color || '#64748B'}; color: #ffffff;`"
+                          x-text="hoveredState?.stage"></span>
                 </div>
                 <div class="text-ink-400 text-2xs">
-                    Zone: <span class="text-ink-200" x-text="hoveredState.zone"></span> | Cycle: <span class="text-ink-200" x-text="hoveredState.cycle"></span>
+                    Zone: <span class="text-ink-200" x-text="hoveredState?.zone"></span> | Cycle: <span class="text-ink-200" x-text="hoveredState?.cycle"></span>
                 </div>
                 <div class="text-2xs text-ink-300">
                     <strong class="text-ink-400 block">Leading Organisation:</strong>
-                    <span x-text="hoveredState.orgs"></span>
+                    <span x-text="hoveredState?.orgs"></span>
                 </div>
                 <div class="text-2xs text-ink-300">
                     <strong class="text-ink-400 block">Funding Partner:</strong>
-                    <span x-text="hoveredState.funders"></span>
+                    <span x-text="hoveredState?.funders"></span>
                 </div>
-                <template x-if="hoveredState.stalled">
+                <template x-if="hoveredState?.stalled">
                     <div class="text-2xs font-semibold text-rose-300 bg-rose-950/60 p-1 rounded border border-rose-800">
                         <i class="fas fa-triangle-exclamation mr-1"></i> Policy formulation process is currently stalled.
                     </div>
                 </template>
-                <template x-if="hoveredState.expired">
+                <template x-if="hoveredState?.expired">
                     <div class="text-2xs font-semibold text-amber-300 bg-amber-950/60 p-1 rounded border border-amber-800">
                         <i class="fas fa-clock-rotate-left mr-1"></i> Policy implementation cycle has expired.
                     </div>

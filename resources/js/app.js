@@ -11,22 +11,150 @@ function registerNigeriaMap(Alpine) {
         tooltipY: 0,
         stateData: config.stateData || {},
         selectedSlug: config.selectedSlug || null,
+        _observer: null,
         init() {
             this.$nextTick(() => {
-                this.hydrateSvg();
+                this.bindSvgEvents();
+                this.applyMapStyles();
             });
-            this.$watch('selectedSlug', (val) => this.updateSelection(val));
+
+            this.$watch('selectedSlug', () => this.applyMapStyles());
+
+            // Observe Livewire morph updates on data attributes without re-binding SVG listeners
+            this._observer = new MutationObserver(() => {
+                this.syncFromAttributes();
+            });
+            this._observer.observe(this.$el, {
+                attributes: true,
+                attributeFilter: ['data-state-map', 'data-selected-slug'],
+            });
+        },
+        destroy() {
+            if (this._observer) {
+                this._observer.disconnect();
+                this._observer = null;
+            }
+        },
+        syncFromAttributes() {
+            const rawMap = this.$el.getAttribute('data-state-map');
+            if (rawMap) {
+                try {
+                    this.stateData = JSON.parse(rawMap);
+                } catch (e) {
+                    console.error('Failed to parse map state data:', e);
+                }
+            }
+
+            const rawSlug = this.$el.getAttribute('data-selected-slug');
+            this.selectedSlug = rawSlug || null;
+
+            // Clear tooltip if the previously hovered state is no longer in the filtered set
+            if (this.hoveredState && !this.stateData[this.hoveredState.slug]) {
+                this.hoveredState = null;
+            }
+
+            this.applyMapStyles();
         },
         setHover(state, event) {
             this.hoveredState = state;
             const container = this.$el.getBoundingClientRect();
-            this.tooltipX = event.clientX - container.left;
-            this.tooltipY = event.clientY - container.top;
+            const rawX = event && typeof event.clientX === 'number'
+                ? event.clientX - container.left
+                : container.width / 2;
+            const rawY = event && typeof event.clientY === 'number'
+                ? event.clientY - container.top
+                : 120;
+
+            const maxLeft = Math.max(12, container.width - 336);
+            this.tooltipX = Math.max(12, Math.min(rawX + 14, maxLeft));
+            this.tooltipY = Math.max(12, rawY + 14);
         },
         clearHover() {
             this.hoveredState = null;
         },
-        hydrateSvg() {
+        bindSvgEvents() {
+            const svgContainer = this.$refs.svgContainer;
+            if (!svgContainer || svgContainer.dataset.mapBound === '1') return;
+            svgContainer.dataset.mapBound = '1';
+
+            const paths = svgContainer.querySelectorAll("path[id^='state-']");
+            paths.forEach(path => {
+                const slug = path.id.replace('state-', '');
+
+                path.style.transition = 'fill 0.15s ease, stroke 0.15s ease, stroke-width 0.15s ease, opacity 0.15s ease, filter 0.15s ease';
+                path.setAttribute('role', 'button');
+
+                path.addEventListener('mouseenter', (e) => {
+                    const info = this.stateData[slug];
+                    if (!info) return;
+                    path.setAttribute('stroke', '#0F172A');
+                    path.setAttribute('stroke-width', '2.5');
+                    path.style.filter = 'brightness(0.92)';
+                    this.setHover(info, e);
+                });
+
+                path.addEventListener('mousemove', (e) => {
+                    const info = this.stateData[slug];
+                    if (!info) return;
+                    this.setHover(info, e);
+                });
+
+                path.addEventListener('mouseleave', () => {
+                    path.style.filter = '';
+                    this.resetPathStroke(path, slug);
+                    this.clearHover();
+                });
+
+                path.addEventListener('click', (e) => {
+                    const info = this.stateData[slug];
+                    if (!info) return;
+                    e.preventDefault();
+                    this.selectedSlug = slug;
+                    this.applyMapStyles();
+                    this.openStateDrawer(slug);
+                });
+
+                path.addEventListener('focus', () => {
+                    const info = this.stateData[slug];
+                    if (!info) return;
+                    path.setAttribute('stroke', '#0F172A');
+                    path.setAttribute('stroke-width', '2.5');
+                    path.style.filter = 'brightness(0.92)';
+                    const rect = path.getBoundingClientRect();
+                    this.setHover(info, {
+                        clientX: rect.left + rect.width / 2,
+                        clientY: rect.top + rect.height / 2,
+                    });
+                });
+
+                path.addEventListener('blur', () => {
+                    path.style.filter = '';
+                    this.resetPathStroke(path, slug);
+                    this.clearHover();
+                });
+
+                path.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                        const info = this.stateData[slug];
+                        if (!info) return;
+                        e.preventDefault();
+                        this.selectedSlug = slug;
+                        this.applyMapStyles();
+                        this.openStateDrawer(slug);
+                    }
+                });
+            });
+        },
+        resetPathStroke(path, slug) {
+            if (this.selectedSlug === slug) {
+                path.setAttribute('stroke', '#0F172A');
+                path.setAttribute('stroke-width', '3');
+            } else {
+                path.setAttribute('stroke', '#FFFFFF');
+                path.setAttribute('stroke-width', '1.2');
+            }
+        },
+        applyMapStyles() {
             const svgContainer = this.$refs.svgContainer;
             if (!svgContainer) return;
 
@@ -37,71 +165,30 @@ function registerNigeriaMap(Alpine) {
 
                 if (info) {
                     path.setAttribute('fill', info.color);
-                    path.setAttribute('stroke', '#FFFFFF');
-                    path.setAttribute('stroke-width', '1.2');
+                    path.style.opacity = '1';
                     path.style.cursor = 'pointer';
-                    path.style.transition = 'fill 0.15s ease, stroke 0.15s ease, stroke-width 0.15s ease';
                     path.setAttribute('tabindex', '0');
-                    path.setAttribute('role', 'button');
                     path.setAttribute('aria-label', `${info.name}: ${info.stage}`);
-
-                    if (this.selectedSlug === slug) {
-                        path.setAttribute('stroke', '#0F172A');
-                        path.setAttribute('stroke-width', '3');
-                    }
-
-                    path.addEventListener('mouseenter', (e) => {
-                        path.setAttribute('stroke', '#0F172A');
-                        path.setAttribute('stroke-width', '2.5');
-                        if (path.parentNode) path.parentNode.appendChild(path);
-                        this.setHover(info, e);
-                    });
-
-                    path.addEventListener('mousemove', (e) => {
-                        this.setHover(info, e);
-                    });
-
-                    path.addEventListener('mouseleave', () => {
-                        if (this.selectedSlug !== slug) {
-                            path.setAttribute('stroke', '#FFFFFF');
-                            path.setAttribute('stroke-width', '1.2');
-                        }
-                        this.clearHover();
-                    });
-
-                    path.addEventListener('click', () => {
-                        this.openStateDrawer(slug);
-                    });
-
-                    path.addEventListener('focus', (e) => {
-                        path.setAttribute('stroke', '#0F172A');
-                        path.setAttribute('stroke-width', '2.5');
-                        if (path.parentNode) path.parentNode.appendChild(path);
-                        this.setHover(info, e);
-                    });
-
-                    path.addEventListener('blur', () => {
-                        if (this.selectedSlug !== slug) {
-                            path.setAttribute('stroke', '#FFFFFF');
-                            path.setAttribute('stroke-width', '1.2');
-                        }
-                        this.clearHover();
-                    });
-
-                    path.addEventListener('keydown', (e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            this.openStateDrawer(slug);
-                        }
-                    });
+                    path.setAttribute('aria-pressed', this.selectedSlug === slug ? 'true' : 'false');
+                    this.resetPathStroke(path, slug);
+                } else {
+                    // Filtered out state: muted neutral fill
+                    path.setAttribute('fill', '#E2E8F0');
+                    path.setAttribute('stroke', '#FFFFFF');
+                    path.setAttribute('stroke-width', '1');
+                    path.style.opacity = '0.45';
+                    path.style.cursor = 'default';
+                    path.style.filter = '';
+                    path.setAttribute('tabindex', '-1');
+                    path.setAttribute('aria-pressed', 'false');
                 }
             });
-
-            if (this.selectedSlug) {
-                this.updateSelection(this.selectedSlug);
-            }
         },
         openStateDrawer(slug) {
+            if (this.$wire && typeof this.$wire.openDrawer === 'function') {
+                this.$wire.openDrawer(slug);
+                return;
+            }
             if (window.Livewire) {
                 const root = this.$el.closest('[wire\\:id]');
                 if (root) {
@@ -111,21 +198,6 @@ function registerNigeriaMap(Alpine) {
                 }
             }
         },
-        updateSelection(slug) {
-            const svgContainer = this.$refs.svgContainer;
-            if (!svgContainer) return;
-            svgContainer.querySelectorAll("path[id^='state-']").forEach(p => {
-                const curSlug = p.id.replace('state-', '');
-                if (curSlug === slug) {
-                    p.setAttribute('stroke', '#0F172A');
-                    p.setAttribute('stroke-width', '3');
-                    if (p.parentNode) p.parentNode.appendChild(p);
-                } else {
-                    p.setAttribute('stroke', '#FFFFFF');
-                    p.setAttribute('stroke-width', '1.2');
-                }
-            });
-        }
     }));
 }
 
